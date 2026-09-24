@@ -1,6 +1,8 @@
 {
-  "name": "Restaurante Hassan - Cardápio Digital & Pedidos",
+  "name": "restaurante.meuproprio.app",
   "description": "App completo de cardápio digital mobile-first do Restaurante Hassan com pedidos por QR Code de mesa, conta compartilhada, stories, programa de fidelidade e perfis para clientes, garçons, cozinha e gestor.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
