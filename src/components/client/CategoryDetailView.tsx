@@ -162,7 +162,23 @@ export const CategoryDetailView: React.FC = () => {
                       </div>
 
                       <div className="mt-3 flex items-center justify-between">
-                        <div>{formatPrice(prod.price)}</div>
+                        <div>
+                          {prod.promoPrice && prod.promoPrice > 0 ? (
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                              <span className="text-rose-700 font-bold">
+                                {formatPrice(prod.promoPrice)}
+                              </span>
+                              <span className="text-[11px] text-gray-400 line-through">
+                                R$ {prod.price.toFixed(2).replace('.', ',')}
+                              </span>
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-800 uppercase">
+                                Promo
+                              </span>
+                            </div>
+                          ) : (
+                            formatPrice(prod.price)
+                          )}
+                        </div>
 
                         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                           <button

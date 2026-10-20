@@ -67,7 +67,11 @@ export const ProductModal: React.FC = () => {
 
   // Calculate price with options
   const calculateTotal = () => {
-    let base = selectedProduct.price;
+    const effectiveBase =
+      selectedProduct.promoPrice && selectedProduct.promoPrice > 0
+        ? selectedProduct.promoPrice
+        : selectedProduct.price;
+    let base = effectiveBase;
     selectedProduct.variations?.forEach((group) => {
       const isMulti = Boolean(group.max && group.max > 1);
       if (isMulti) {
@@ -239,9 +243,23 @@ export const ProductModal: React.FC = () => {
             <div className="pt-1 flex items-center justify-between">
               <div>
                 <span className="text-xs text-gray-500 mr-1.5">A partir de</span>
-                <span className="font-serif-brand text-2xl font-bold text-[#0d4734]">
-                  {formatPrice(selectedProduct.price)}
-                </span>
+                {selectedProduct.promoPrice && selectedProduct.promoPrice > 0 ? (
+                  <div className="inline-flex items-baseline gap-2">
+                    <span className="font-serif-brand text-2xl font-bold text-rose-700">
+                      {formatPrice(selectedProduct.promoPrice)}
+                    </span>
+                    <span className="text-xs text-gray-400 line-through">
+                      {formatPrice(selectedProduct.price)}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 uppercase tracking-wider">
+                      Promoção
+                    </span>
+                  </div>
+                ) : (
+                  <span className="font-serif-brand text-2xl font-bold text-[#0d4734]">
+                    {formatPrice(selectedProduct.price)}
+                  </span>
+                )}
               </div>
 
               {/* Favorite toggle pill */}

@@ -23,6 +23,7 @@ import {
   Sparkles,
   Users,
   ShieldCheck,
+  Database,
 } from 'lucide-react';
 import { UserRole } from '../../types/restaurant';
 
@@ -45,6 +46,7 @@ export const DrawerMenu: React.FC = () => {
     hasActiveOrdersForTable,
     currentTable,
     restaurantInfo,
+    isSupabaseConfigured,
   } = useRestaurant();
 
   if (!isDrawerOpen) return null;
@@ -256,6 +258,26 @@ export const DrawerMenu: React.FC = () => {
                 </div>
                 <span className="text-[10px] font-bold bg-amber-500 text-white px-2 py-0.5 rounded-full">
                   Mesas
+                </span>
+              </button>
+
+              {/* 9. Banco Supabase */}
+              <button
+                onClick={() => handleManagerNav('supabase')}
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-emerald-50 text-emerald-950 bg-emerald-50/40 transition text-sm font-semibold border border-emerald-100"
+              >
+                <div className="flex items-center gap-3">
+                  <Database className="w-4 h-4 text-emerald-700" />
+                  <span>9. Banco Supabase</span>
+                </div>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    isSupabaseConfigured
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {isSupabaseConfigured ? 'Ativo' : 'Secrets'}
                 </span>
               </button>
             </div>

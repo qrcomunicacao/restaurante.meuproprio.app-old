@@ -22,6 +22,7 @@ export interface Product {
   shortDescription: string;
   fullDescription: string;
   price: number;
+  promoPrice?: number;
   categoryId: string;
   subcategory: string;
   image: string;
@@ -92,9 +93,27 @@ export interface Order {
 export interface TableState {
   number: string;
   status: 'livre' | 'ocupada' | 'chamando_garcom' | 'pedindo_conta';
+  area?: string;
   openedAt?: string;
   currentCustomers?: number;
   assignedWaiter?: string;
+}
+
+export interface RestaurantInfoData {
+  name: string;
+  cnpj?: string;
+  address: string;
+  phone?: string;
+  whatsapp?: string;
+  openingHours?: string;
+  googleReviewUrl?: string;
+  totalTables?: number;
+  areas?: string[];
+  bannerImage?: string;
+  logoUrl?: string;
+  serviceTaxRate?: number;
+  pointsPerReal?: number;
+  defaultTable?: string;
 }
 
 export interface UserProfile {

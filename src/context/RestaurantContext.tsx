@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
   CartItem,
   CartItemVariation,
+  Category,
   Order,
   Product,
   StoryItem,
@@ -9,7 +10,9 @@ import {
   UserProfile,
   UserRole,
 } from '../types/restaurant';
-import { PRODUCTS, RESTAURANT_INFO, STORIES } from '../data/mockData';
+import { CATEGORIES, PRODUCTS, RESTAURANT_INFO, STORIES } from '../data/mockData';
+import { isSupabaseConfigured, getSupabaseConfig } from '../lib/supabase';
+import { supabaseApi } from '../services/supabaseApi';
 
 interface ToastState {
   message: string;
@@ -25,7 +28,8 @@ export type ManagerTab =
   | 'mesas'
   | 'qrcodes'
   | 'stories'
-  | 'atendimento';
+  | 'atendimento'
+  | 'supabase';
 
 interface RestaurantContextType {
   // Navigation & Core States
@@ -48,6 +52,8 @@ interface RestaurantContextType {
     whatsapp?: string;
     openingHours?: string;
     googleReviewUrl?: string;
+    totalTables?: number;
+    areas?: string[];
   };
   updateRestaurantInfo: (
     updated: Partial<
@@ -57,9 +63,26 @@ interface RestaurantContextType {
         whatsapp?: string;
         openingHours?: string;
         googleReviewUrl?: string;
+        totalTables?: number;
+        areas?: string[];
       }
     >
   ) => void;
+
+  // Categories & Subcategories
+  categories: Category[];
+  addCategory: (cat: Omit<Category, 'id'> & { id?: string }) => void;
+  updateCategory: (id: string, updated: Partial<Category>) => void;
+  deleteCategory: (id: string) => void;
+  addSubcategory: (categoryId: string, subcategoryName: string) => void;
+  deleteSubcategory: (categoryId: string, subcategoryName: string) => void;
+
+  // Salon Areas & Table Quantity
+  salonAreas: string[];
+  addSalonArea: (name: string) => void;
+  removeSalonArea: (name: string) => void;
+  setTotalTablesCount: (count: number) => void;
+  updateTableArea: (tableNum: string, area: string) => void;
 
   // Cart
   cart: CartItem[];
@@ -178,6 +201,14 @@ interface RestaurantContextType {
   }) => UserProfile;
   logout: () => void;
   quickSwitchToUser: (role: UserRole) => void;
+
+  // Supabase Database
+  isSupabaseConfigured: boolean;
+  supabaseConfig: { isConfigured: boolean; url: string; hasAnonKey: boolean };
+  syncWithSupabase: () => Promise<void>;
+  isSyncingSupabase: boolean;
+  uploadAllDataToSupabase: () => Promise<{ success: boolean; message: string; details?: any }>;
+  isUploadingSupabase: boolean;
 }
 
 const RestaurantContext = createContext<RestaurantContextType | null>(null);
@@ -506,6 +537,18 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }));
   });
 
+  // Categories & Subcategories
+  const [categories, setCategories] = useState<Category[]>(() => {
+    const saved = localStorage.getItem('hassan_categories');
+    return saved ? JSON.parse(saved) : CATEGORIES;
+  });
+
+  // Salon Areas
+  const [salonAreas, setSalonAreas] = useState<string[]>(() => {
+    const saved = localStorage.getItem('hassan_salon_areas');
+    return saved ? JSON.parse(saved) : ['Salão Principal', 'Varanda', 'Deck Externo', 'Área VIP'];
+  });
+
   // Restaurant Information
   const [restaurantInfo, setRestaurantInfo] = useState(() => {
     const saved = localStorage.getItem('hassan_restaurant_info');
@@ -518,10 +561,18 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           whatsapp: '(11) 99876-5432',
           openingHours: 'Segunda a Domingo: 11h30 às 23h30',
           googleReviewUrl: 'https://g.page/r/restaurantehassan/review',
+          totalTables: 40,
+          areas: ['Salão Principal', 'Varanda', 'Deck Externo', 'Área VIP'],
         };
   });
 
   const [tables, setTables] = useState<Record<string, TableState>>(() => {
+    const saved = localStorage.getItem('hassan_tables');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {}
+    }
     const initialMap: Record<string, TableState> = {};
     for (let i = 1; i <= 40; i++) {
       const num = i.toString().padStart(2, '0');
@@ -535,6 +586,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             : i === 18
             ? 'pedindo_conta'
             : 'livre',
+        area: i <= 15 ? 'Salão Principal' : i <= 25 ? 'Varanda' : i <= 35 ? 'Deck Externo' : 'Área VIP',
         openedAt: i === 39 ? '20:15' : i === 12 ? '21:00' : undefined,
         currentCustomers: i === 39 ? 3 : i === 12 ? 4 : i === 5 ? 2 : 0,
       };
@@ -561,7 +613,205 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [searchQuery, setSearchQuery] = useState('');
   const [toast, setToast] = useState<ToastState | null>(null);
 
+  // Supabase Database States & Sync
+  const [isSyncingSupabase, setIsSyncingSupabase] = useState(false);
+  const [isUploadingSupabase, setIsUploadingSupabase] = useState(false);
+  const supabaseConfig = getSupabaseConfig();
+
+  const syncWithSupabase = async () => {
+    if (!isSupabaseConfigured) return;
+    setIsSyncingSupabase(true);
+    try {
+      const [remoteCategories, remoteProducts, remoteOrders, remoteTables, remoteStories, remoteInfo] = await Promise.all([
+        supabaseApi.fetchCategories(),
+        supabaseApi.fetchProducts(),
+        supabaseApi.fetchOrders(),
+        supabaseApi.fetchTables(),
+        supabaseApi.fetchStories(),
+        supabaseApi.fetchRestaurantInfo(),
+      ]);
+
+      if (remoteCategories && remoteCategories.length > 0) {
+        setCategories(remoteCategories);
+      }
+      if (remoteProducts && remoteProducts.length > 0) {
+        setProducts(remoteProducts);
+      }
+      if (remoteOrders && remoteOrders.length > 0) {
+        setOrders(remoteOrders);
+      }
+      if (remoteTables && Object.keys(remoteTables).length > 0) {
+        setTables((prev) => ({ ...prev, ...remoteTables }));
+      }
+      if (remoteStories && remoteStories.length > 0) {
+        setStories(remoteStories);
+      }
+      if (remoteInfo) {
+        setRestaurantInfo((prev: any) => ({ ...prev, ...remoteInfo }));
+        if (remoteInfo.areas && remoteInfo.areas.length > 0) {
+          setSalonAreas(remoteInfo.areas);
+        }
+      }
+    } catch (e) {
+      console.warn('[Supabase] Erro ao sincronizar dados:', e);
+    } finally {
+      setIsSyncingSupabase(false);
+    }
+  };
+
+  const uploadAllDataToSupabase = async () => {
+    if (!isSupabaseConfigured) {
+      showToast(
+        'Supabase não configurado',
+        'Configure VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY nos Secrets.',
+        'info'
+      );
+      return { success: false, message: 'Supabase não configurado' };
+    }
+
+    setIsUploadingSupabase(true);
+    try {
+      const res = await supabaseApi.uploadAllSystemData({
+        restaurantInfo: {
+          ...restaurantInfo,
+          totalTables: Object.keys(tables).length,
+          areas: salonAreas,
+        },
+        categories,
+        products,
+        tables: Object.values(tables),
+        stories,
+      });
+
+      if (res.success) {
+        showToast(
+          'Dados enviados ao Supabase!',
+          `${res.categoriesCount} categorias, ${res.productsCount} pratos, ${res.tablesCount} mesas e ${res.storiesCount} stories gravados.`,
+          'success'
+        );
+        return {
+          success: true,
+          message: 'Dados enviados com sucesso ao Supabase',
+          details: res,
+        };
+      } else {
+        const errMsg = res.errors.join('; ') || 'Algumas tabelas podem precisar ser criadas primeiro.';
+        showToast('Aviso ao enviar dados', errMsg.slice(0, 80), 'info');
+        return {
+          success: false,
+          message: errMsg,
+          details: res,
+        };
+      }
+    } catch (e: any) {
+      showToast('Erro ao subir dados', e?.message || 'Falha de conexão', 'info');
+      return {
+        success: false,
+        message: e?.message || 'Erro inesperado',
+      };
+    } finally {
+      setIsUploadingSupabase(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isSupabaseConfigured) {
+      syncWithSupabase();
+
+      // Realtime listener for incoming orders
+      const unsubscribeOrders = supabaseApi.subscribeToOrders(
+        (updatedOrder) => {
+          setOrders((prev) =>
+            prev.map((o) => (o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o))
+          );
+        },
+        (insertedOrder) => {
+          setOrders((prev) => {
+            if (prev.some((o) => o.id === insertedOrder.id)) return prev;
+            return [insertedOrder, ...prev];
+          });
+        }
+      );
+
+      // Realtime listener for table changes
+      const unsubscribeTables = supabaseApi.subscribeToTables((updatedTable) => {
+        setTables((prev) => ({
+          ...prev,
+          [updatedTable.number]: updatedTable,
+        }));
+      });
+
+      // Realtime listener for products
+      const unsubscribeProducts = supabaseApi.subscribeToProducts(
+        (updatedProd) => {
+          setProducts((prev) => {
+            const exists = prev.some((p) => p.id === updatedProd.id);
+            if (exists) return prev.map((p) => (p.id === updatedProd.id ? updatedProd : p));
+            return [updatedProd, ...prev];
+          });
+        },
+        (deletedId) => {
+          setProducts((prev) => prev.filter((p) => p.id !== deletedId));
+        }
+      );
+
+      // Realtime listener for categories
+      const unsubscribeCategories = supabaseApi.subscribeToCategories(
+        (updatedCat) => {
+          setCategories((prev) => {
+            const exists = prev.some((c) => c.id === updatedCat.id);
+            if (exists) return prev.map((c) => (c.id === updatedCat.id ? updatedCat : c));
+            return [...prev, updatedCat];
+          });
+        },
+        (deletedId) => {
+          setCategories((prev) => prev.filter((c) => c.id !== deletedId));
+        }
+      );
+
+      // Realtime listener for stories
+      const unsubscribeStories = supabaseApi.subscribeToStories(
+        (updatedStory) => {
+          setStories((prev) => {
+            const exists = prev.some((s) => s.id === updatedStory.id);
+            if (exists) return prev.map((s) => (s.id === updatedStory.id ? updatedStory : s));
+            return [updatedStory, ...prev];
+          });
+        },
+        (deletedId) => {
+          setStories((prev) => prev.filter((s) => s.id !== deletedId));
+        }
+      );
+
+      // Realtime listener for restaurant info
+      const unsubscribeInfo = supabaseApi.subscribeToRestaurantInfo((updatedInfo) => {
+        setRestaurantInfo((prev: any) => ({ ...prev, ...updatedInfo }));
+      });
+
+      return () => {
+        unsubscribeOrders();
+        unsubscribeTables();
+        unsubscribeProducts();
+        unsubscribeCategories();
+        unsubscribeStories();
+        unsubscribeInfo();
+      };
+    }
+  }, []);
+
   // Sync to localStorage
+  useEffect(() => {
+    localStorage.setItem('hassan_categories', JSON.stringify(categories));
+  }, [categories]);
+
+  useEffect(() => {
+    localStorage.setItem('hassan_salon_areas', JSON.stringify(salonAreas));
+  }, [salonAreas]);
+
+  useEffect(() => {
+    localStorage.setItem('hassan_tables', JSON.stringify(tables));
+  }, [tables]);
+
   useEffect(() => {
     localStorage.setItem('hassan_orders', JSON.stringify(orders));
   }, [orders]);
@@ -623,12 +873,17 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         whatsapp?: string;
         openingHours?: string;
         googleReviewUrl?: string;
+        totalTables?: number;
+        areas?: string[];
       }
     >
   ) => {
     setRestaurantInfo((prev: any) => {
       const next = { ...prev, ...updated };
       localStorage.setItem('hassan_restaurant_info', JSON.stringify(next));
+      if (isSupabaseConfigured) {
+        supabaseApi.saveRestaurantInfo(next);
+      }
       return next;
     });
     showToast('Dados do restaurante salvos!', undefined, 'success');
@@ -678,23 +933,41 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       mediaType: newStory.mediaType || 'image',
     };
     setStories((prev) => [fullStory, ...prev]);
+    if (isSupabaseConfigured) {
+      supabaseApi.upsertStory(fullStory);
+    }
     showToast('Story Publicado!', 'Disponível no cardápio pelas próximas 24h', 'success');
   };
 
   const updateStory = (id: string, updated: Partial<StoryItem>) => {
-    setStories((prev) => prev.map((s) => (s.id === id ? { ...s, ...updated } : s)));
+    setStories((prev) => {
+      const next = prev.map((s) => (s.id === id ? { ...s, ...updated } : s));
+      const target = next.find((s) => s.id === id);
+      if (target && isSupabaseConfigured) {
+        supabaseApi.upsertStory(target);
+      }
+      return next;
+    });
     showToast('Story Atualizado', 'Alterações salvas com sucesso', 'success');
   };
 
   const deleteStory = (id: string) => {
     setStories((prev) => prev.filter((s) => s.id !== id));
+    if (isSupabaseConfigured) {
+      supabaseApi.deleteStory(id);
+    }
     showToast('Story Removido', 'Story excluído com sucesso', 'info');
   };
 
   const toggleStoryActive = (id: string) => {
-    setStories((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, isActive: !s.isActive } : s))
-    );
+    setStories((prev) => {
+      const next = prev.map((s) => (s.id === id ? { ...s, isActive: !s.isActive } : s));
+      const target = next.find((s) => s.id === id);
+      if (target && isSupabaseConfigured) {
+        supabaseApi.upsertStory(target);
+      }
+      return next;
+    });
   };
 
   // Product CRUD
@@ -703,12 +976,16 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       prev.map((p) => {
         if (p.id === id) {
           const updated = !p.isAvailable;
+          const nextProduct = { ...p, isAvailable: updated };
+          if (isSupabaseConfigured) {
+            supabaseApi.upsertProduct(nextProduct);
+          }
           showToast(
             updated ? 'Item Ativado' : 'Item Pausado',
             `${p.name} agora está ${updated ? 'disponível' : 'indisponível'}.`,
             'info'
           );
-          return { ...p, isAvailable: updated };
+          return nextProduct;
         }
         return p;
       })
@@ -730,24 +1007,161 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       isAvailable: newProd.isAvailable !== false,
     };
     setProducts((prev) => [fullProduct, ...prev]);
+    if (isSupabaseConfigured) {
+      supabaseApi.upsertProduct(fullProduct);
+    }
     showToast('Prato Cadastrado!', `${fullProduct.name} foi adicionado ao cardápio.`, 'success');
   };
 
   const updateProduct = (id: string, updated: Partial<Product>) => {
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id === id) {
-          return { ...p, ...updated };
-        }
-        return p;
-      })
-    );
+    setProducts((prev) => {
+      const next = prev.map((p) => (p.id === id ? { ...p, ...updated } : p));
+      const target = next.find((p) => p.id === id);
+      if (target && isSupabaseConfigured) {
+        supabaseApi.upsertProduct(target);
+      }
+      return next;
+    });
     showToast('Prato Atualizado!', 'As informações foram salvas com sucesso.', 'success');
   };
 
   const deleteProduct = (id: string) => {
     setProducts((prev) => prev.filter((p) => p.id !== id));
+    if (isSupabaseConfigured) {
+      supabaseApi.deleteProduct(id);
+    }
     showToast('Prato Removido', 'O item foi excluído do cardápio.', 'info');
+  };
+
+  // Categories & Subcategories CRUD
+  const addCategory = (cat: Omit<Category, 'id'> & { id?: string }) => {
+    const id = cat.id || cat.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const newCategory: Category = {
+      ...cat,
+      id,
+      subcategories: cat.subcategories || [],
+    };
+    setCategories((prev) => [...prev, newCategory]);
+    if (isSupabaseConfigured) {
+      supabaseApi.upsertCategory(newCategory);
+    }
+    showToast('Categoria Criada!', `${newCategory.name} foi adicionada ao cardápio.`, 'success');
+  };
+
+  const updateCategory = (id: string, updated: Partial<Category>) => {
+    setCategories((prev) => {
+      const next = prev.map((c) => (c.id === id ? { ...c, ...updated } : c));
+      const target = next.find((c) => c.id === id);
+      if (target && isSupabaseConfigured) {
+        supabaseApi.upsertCategory(target);
+      }
+      return next;
+    });
+    showToast('Categoria Atualizada!', 'Alterações salvas com sucesso.', 'success');
+  };
+
+  const deleteCategory = (id: string) => {
+    setCategories((prev) => prev.filter((c) => c.id !== id));
+    if (isSupabaseConfigured) {
+      supabaseApi.deleteCategory(id);
+    }
+    showToast('Categoria Removida', 'Categoria excluída com sucesso.', 'info');
+  };
+
+  const addSubcategory = (categoryId: string, subcategoryName: string) => {
+    const trimmed = subcategoryName.trim();
+    if (!trimmed) return;
+    setCategories((prev) => {
+      const next = prev.map((c) => {
+        if (c.id === categoryId) {
+          if (c.subcategories.includes(trimmed)) return c;
+          const updatedSub = [...c.subcategories, trimmed];
+          const updatedCat = { ...c, subcategories: updatedSub };
+          if (isSupabaseConfigured) {
+            supabaseApi.upsertCategory(updatedCat);
+          }
+          return updatedCat;
+        }
+        return c;
+      });
+      return next;
+    });
+    showToast('Subcategoria Adicionada!', `${trimmed} agora faz parte da categoria.`, 'success');
+  };
+
+  const deleteSubcategory = (categoryId: string, subcategoryName: string) => {
+    setCategories((prev) => {
+      const next = prev.map((c) => {
+        if (c.id === categoryId) {
+          const updatedSub = c.subcategories.filter((s) => s !== subcategoryName);
+          const updatedCat = { ...c, subcategories: updatedSub };
+          if (isSupabaseConfigured) {
+            supabaseApi.upsertCategory(updatedCat);
+          }
+          return updatedCat;
+        }
+        return c;
+      });
+      return next;
+    });
+    showToast('Subcategoria Removida', `${subcategoryName} foi removida.`, 'info');
+  };
+
+  // Salon Areas & Table Quantity CRUD
+  const addSalonArea = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed || salonAreas.includes(trimmed)) return;
+    const nextAreas = [...salonAreas, trimmed];
+    setSalonAreas(nextAreas);
+    updateRestaurantInfo({ areas: nextAreas });
+    showToast('Área Adicionada!', `Área "${trimmed}" cadastrada com sucesso.`, 'success');
+  };
+
+  const removeSalonArea = (name: string) => {
+    const nextAreas = salonAreas.filter((a) => a !== name);
+    setSalonAreas(nextAreas);
+    updateRestaurantInfo({ areas: nextAreas });
+    showToast('Área Removida', `Área "${name}" removida.`, 'info');
+  };
+
+  const setTotalTablesCount = (newCount: number) => {
+    const count = Math.max(1, Math.min(200, newCount));
+    setTables((prev) => {
+      const nextMap: Record<string, TableState> = {};
+      for (let i = 1; i <= count; i++) {
+        const num = i.toString().padStart(2, '0');
+        if (prev[num]) {
+          nextMap[num] = prev[num];
+        } else {
+          nextMap[num] = {
+            number: num,
+            status: 'livre',
+            area: salonAreas[0] || 'Salão Principal',
+            currentCustomers: 0,
+          };
+        }
+      }
+      if (isSupabaseConfigured) {
+        supabaseApi.upsertTablesBulk(Object.values(nextMap));
+      }
+      return nextMap;
+    });
+
+    updateRestaurantInfo({ totalTables: count });
+    showToast('Mesas Atualizadas!', `Total de mesas ajustado para ${count}.`, 'success');
+  };
+
+  const updateTableArea = (tableNum: string, area: string) => {
+    setTables((prev) => {
+      if (!prev[tableNum]) return prev;
+      const updated = { ...prev[tableNum], area };
+      const next = { ...prev, [tableNum]: updated };
+      if (isSupabaseConfigured) {
+        supabaseApi.updateTable(updated);
+      }
+      return next;
+    });
+    showToast('Mesa Atualizada', `Mesa ${tableNum} vinculada à área "${area}".`, 'info');
   };
 
   // Cart operations
@@ -758,7 +1172,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     notes?: string
   ) => {
     const variationsDelta = variations.reduce((sum, v) => sum + (v.priceDelta || 0), 0);
-    const unitPrice = product.price + variationsDelta;
+    const effectiveBasePrice =
+      product.promoPrice && product.promoPrice > 0 ? product.promoPrice : product.price;
+    const unitPrice = effectiveBasePrice + variationsDelta;
     const totalPrice = unitPrice * quantity;
 
     const cartItemId = `${product.id}-${Date.now()}-${Math.random()
@@ -856,27 +1272,37 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setOrders((prev) => [newOrder, ...prev]);
     clearCart();
 
+    const tableUpdate: TableState = {
+      ...(tables[tableNum] || { number: tableNum }),
+      status: 'ocupada',
+      openedAt: tables[tableNum]?.openedAt || newOrder.createdAt,
+    };
+
     // Update table state
     setTables((prev) => ({
       ...prev,
-      [tableNum]: {
-        ...(prev[tableNum] || { number: tableNum }),
-        status: 'ocupada',
-        openedAt: prev[tableNum]?.openedAt || newOrder.createdAt,
-      },
+      [tableNum]: tableUpdate,
     }));
+
+    if (isSupabaseConfigured) {
+      supabaseApi.createOrder(newOrder);
+      supabaseApi.updateTable(tableUpdate);
+    }
 
     // Award loyalty points
     if (currentUser) {
       const earned = Math.floor(subtotal * RESTAURANT_INFO.pointsPerReal);
-      setCurrentUser((prevUser) =>
-        prevUser
-          ? {
-              ...prevUser,
-              points: prevUser.points + earned,
-            }
-          : null
-      );
+      setCurrentUser((prevUser) => {
+        if (!prevUser) return null;
+        const updated = {
+          ...prevUser,
+          points: prevUser.points + earned,
+        };
+        if (isSupabaseConfigured) {
+          supabaseApi.upsertUserProfile(updated);
+        }
+        return updated;
+      });
     }
 
     setOrderSentModalOrder(newOrder);
@@ -892,6 +1318,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return o;
       })
     );
+    if (isSupabaseConfigured) {
+      supabaseApi.updateOrderStatus(orderId, status);
+    }
   };
 
   const markOrderDelivered = (orderId: string) => {
@@ -941,13 +1370,17 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // Waiter & Bill Actions
   const callWaiter = (tableNum?: string) => {
     const num = tableNum || currentTable;
+    const updated: TableState = {
+      ...(tables[num] || { number: num }),
+      status: 'chamando_garcom',
+    };
     setTables((prev) => ({
       ...prev,
-      [num]: {
-        ...(prev[num] || { number: num }),
-        status: 'chamando_garcom',
-      },
+      [num]: updated,
     }));
+    if (isSupabaseConfigured) {
+      supabaseApi.updateTable(updated);
+    }
     showToast(
       'Garçom Notificado!',
       `Um atendente já está se dirigindo à Mesa ${num}.`,
@@ -957,13 +1390,17 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const requestBill = (tableNum?: string) => {
     const num = tableNum || currentTable;
+    const updated: TableState = {
+      ...(tables[num] || { number: num }),
+      status: 'pedindo_conta',
+    };
     setTables((prev) => ({
       ...prev,
-      [num]: {
-        ...(prev[num] || { number: num }),
-        status: 'pedindo_conta',
-      },
+      [num]: updated,
     }));
+    if (isSupabaseConfigured) {
+      supabaseApi.updateTable(updated);
+    }
     showToast(
       'Conta Solicitada',
       `O garçom foi avisado que a Mesa ${num} deseja fechar a conta.`,
@@ -981,16 +1418,22 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       })
     );
 
+    const clearedTable: TableState = {
+      number: tableNum,
+      status: 'livre',
+      openedAt: undefined,
+      currentCustomers: 0,
+    };
+
     // Free the table
     setTables((prev) => ({
       ...prev,
-      [tableNum]: {
-        number: tableNum,
-        status: 'livre',
-        openedAt: undefined,
-        currentCustomers: 0,
-      },
+      [tableNum]: clearedTable,
     }));
+
+    if (isSupabaseConfigured) {
+      supabaseApi.updateTable(clearedTable);
+    }
 
     if (discountPoints > 0 && currentUser) {
       setCurrentUser((prev) =>
@@ -1196,6 +1639,23 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         registerUser,
         logout,
         quickSwitchToUser,
+        categories,
+        addCategory,
+        updateCategory,
+        deleteCategory,
+        addSubcategory,
+        deleteSubcategory,
+        salonAreas,
+        addSalonArea,
+        removeSalonArea,
+        setTotalTablesCount,
+        updateTableArea,
+        isSupabaseConfigured,
+        supabaseConfig,
+        syncWithSupabase,
+        isSyncingSupabase,
+        uploadAllDataToSupabase,
+        isUploadingSupabase,
       }}
     >
       {children}
